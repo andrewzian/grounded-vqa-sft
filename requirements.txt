@@ -1,0 +1,17 @@
+# Core
+torch>=2.1.0
+transformers>=4.52.0
+peft>=0.10.0
+accelerate>=0.28.0
+
+# Training
+llamafactory-cli   # install from https://github.com/hiyouga/LLaMA-Factory
+
+# Data / eval
+datasets>=2.18.0
+huggingface_hub>=0.22.0
+pandas>=2.0.0
+Pillow>=10.0.0
+
+# Optional: vLLM eval backend (faster, requires CUDA)
+# vllm>=0.4.0

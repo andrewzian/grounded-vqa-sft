@@ -1,0 +1,59 @@
+### LLaMA-Factory LoRA SFT — bbox-ablation arm: LGT + Stage-2-REGEN bboxes
+### Arm 4 of the 4-way ablation (LPT|LGT) x (inject|regen):
+###   - LGT (long-grounded-thoughts) where Stage-2 was re-run with bbox
+###     conditioning injected into the reasoning-generation prompt, so the
+###     resulting <think> blocks weave bbox tokens contextually instead of
+###     having them spliced in post-hoc.
+### Dataset file: cs231n_project/data/bbox_ablation/lgt_bbox_regen_train.json
+### Registered as: lgt_bbox_regen_train
+###
+### GPU command (cnode1-005, 8x H100/A100 inside `srun -G 8`):
+###   bash cs231n_project/scripts/train_bbox_ablation_lora.sh lgt_bbox_regen
+
+model_name_or_path: ${MODEL_DIR}/Qwen2.5-VL-7B-Instruct
+trust_remote_code: true
+
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target: all
+freeze_vision_tower: true
+freeze_multi_modal_projector: false
+
+dataset: lgt_bbox_regen_train_4k
+dataset_dir: ${DATA_DIR}
+template: qwen2_vl
+cutoff_len: 4096
+image_max_pixels: 262144
+image_min_pixels: 4096
+overwrite_cache: true
+preprocessing_num_workers: 8
+dataloader_num_workers: 4
+
+output_dir: ${OUTPUT_DIR}/lgt_bbox_regen_1ep_4k
+logging_dir: ${OUTPUT_DIR}/lgt_bbox_regen_1ep_4k/logs
+overwrite_output_dir: false
+
+
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+num_train_epochs: 1
+learning_rate: 1.0e-4
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.0
+
+bf16: true
+gradient_checkpointing: true
+flash_attn: fa2
+ddp_timeout: 180000000
+
+save_strategy: steps
+save_steps: 250
+save_total_limit: 8
+logging_steps: 10
+plot_loss: true
+report_to: none

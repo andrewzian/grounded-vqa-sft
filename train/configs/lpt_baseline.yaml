@@ -1,0 +1,55 @@
+### LLaMA-Factory LoRA SFT — LPT baseline at 4k LoRA scale
+### Same-scale baseline for the 4k-LoRA bbox/selective ablation arms.
+### NOT to be confused with the original full-FT 30k x 5ep LPT baseline.
+### Dataset: lpt_sft_30k_train (subsampled to 4000 via max_samples).
+###
+### GPU command:
+###   bash cs231n_project/scripts/train_bbox_ablation_lora.sh lpt_baseline_4k
+
+model_name_or_path: ${MODEL_DIR}/Qwen2.5-VL-7B-Instruct
+trust_remote_code: true
+
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target: all
+freeze_vision_tower: true
+freeze_multi_modal_projector: false
+
+dataset: lpt_sft_30k_train
+dataset_dir: ${DATA_DIR}
+max_samples: 4000
+template: qwen2_vl
+cutoff_len: 4096
+image_max_pixels: 262144
+image_min_pixels: 4096
+overwrite_cache: true
+preprocessing_num_workers: 8
+dataloader_num_workers: 4
+
+output_dir: ${OUTPUT_DIR}/lpt_baseline_4k_1ep
+logging_dir: ${OUTPUT_DIR}/lpt_baseline_4k_1ep/logs
+overwrite_output_dir: false
+
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+num_train_epochs: 1
+learning_rate: 1.0e-4
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.0
+
+bf16: true
+gradient_checkpointing: true
+flash_attn: fa2
+ddp_timeout: 180000000
+
+save_strategy: steps
+save_steps: 250
+save_total_limit: 8
+logging_steps: 10
+plot_loss: true
+report_to: none

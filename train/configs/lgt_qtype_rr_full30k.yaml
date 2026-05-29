@@ -1,0 +1,67 @@
+### LLaMA-Factory LoRA SFT — Question-Type-Aware Region-to-Relation, FULL30K
+### Arm: lgt_qtype_region_relation_full30k
+###
+### Same recipe as lgt_qtype_region_relation_4k (LoRA rank 16, alpha 32,
+### dropout 0.05, all-linear, 1 epoch, batch 2 x grad-accum 8, LR 1e-4
+### cosine, BF16, gradient_checkpointing) — only difference is `max_samples`
+### is removed so all 19 706 normalised LGT train examples are used.
+###
+### IMPORTANT NAMING: "full30k" follows the supervisor's brief. The
+### underlying data is the LGT 30k corpus, but the normalised full train
+### contains 19 706 examples (4 061 unrecoverable dropped). See
+### cs231n_project/docs/qtype_region_relation_full30k_validation.md.
+###
+### Validated by: validate_qtype_region_relation_data.py --gate (PASSED)
+### Built by:    cs231n_project/scripts/build_qtype_region_relation_data.py
+### Source:       cs231n_project/data/normalized/lgt_sft_30k_train.normalized.json
+###
+### GPU command (8 GPUs, ~2-3 hr on Qwen2.5-VL-7B):
+###   bash cs231n_project/scripts/train_bbox_ablation_lora.sh lgt_qtype_region_relation_full30k
+
+model_name_or_path: ${MODEL_DIR}/Qwen2.5-VL-7B-Instruct
+trust_remote_code: true
+
+stage: sft
+do_train: true
+finetuning_type: lora
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target: all
+freeze_vision_tower: true
+freeze_multi_modal_projector: false
+
+dataset: lgt_qtype_region_relation_train
+dataset_dir: ${DATA_DIR}
+# NOTE: NO max_samples — trains on all 19,706 examples.
+template: qwen2_vl
+cutoff_len: 4096
+image_max_pixels: 262144
+image_min_pixels: 4096
+overwrite_cache: true
+preprocessing_num_workers: 8
+dataloader_num_workers: 4
+
+output_dir: ${OUTPUT_DIR}/lgt_qtype_region_relation_full30k_1ep
+logging_dir: ${OUTPUT_DIR}/lgt_qtype_region_relation_full30k_1ep/logs
+overwrite_output_dir: false
+
+per_device_train_batch_size: 2
+gradient_accumulation_steps: 8
+num_train_epochs: 1
+learning_rate: 1.0e-4
+lr_scheduler_type: cosine
+warmup_ratio: 0.03
+weight_decay: 0.0
+
+bf16: true
+gradient_checkpointing: true
+flash_attn: fa2
+ddp_timeout: 180000000
+
+save_strategy: steps
+save_steps: 250
+save_total_limit: 8
+logging_steps: 10
+plot_loss: true
+report_to: none
