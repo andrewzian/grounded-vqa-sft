@@ -1,0 +1,19 @@
+{
+  "output": "data/evidence/lgt_evidence_index.jsonl",
+  "include_color": true,
+  "include_top_colors": true,
+  "stats": {
+    "records": 8692,
+    "qwen_records": 8687,
+    "florence_records": 8361,
+    "ocr_records": 8692,
+    "qwen_objects": 31764,
+    "florence_objects": 29085,
+    "ocr_regions": 19171
+  },
+  "missing": {
+    "qwen": 5,
+    "florence": 331,
+    "easyocr": 0
+  }
+}

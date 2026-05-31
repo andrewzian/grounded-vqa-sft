@@ -19,6 +19,7 @@ Returns `(letter_or_None, reason)` where `letter` is one of
 None when it is not. `reason` is one of:
 
     clean_letter
+    nested_answer_letter
     text_mapped_exact
     text_mapped_containment
     gold_metadata
@@ -53,7 +54,11 @@ from pathlib import Path
 
 _ANSWER_BLOCK_RE = re.compile(r"<answer>(.*?)</answer>", re.DOTALL | re.IGNORECASE)
 _STRICT_LETTER_RE = re.compile(r"^\s*\(?([A-Da-d])\)?\.?\s*$")
-_CHOICE_RE = re.compile(r"\(([A-Da-d])\)\s*([^\n()]*)")
+_NESTED_ANSWER_RE = re.compile(r"<answer>\s*(.*)$", re.DOTALL | re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+_CHOICE_MARKER_RE = re.compile(
+    r"(?<![A-Za-z0-9])(?:\(([A-Da-d])\)|([A-Da-d])\.|([A-Da-d])\))\s+"
+)
 
 
 def _norm(s: str) -> str:
@@ -68,8 +73,31 @@ def _norm(s: str) -> str:
 
 
 def extract_choices_from_user(user_text: str) -> list[str]:
-    """Parse `(A) foo  (B) bar  ...` style choices from a user message."""
-    return [v.strip() for _, v in _CHOICE_RE.findall(user_text or "")]
+    """Parse MCQ choices from a user message.
+
+    Supports the two formats seen in the LGT exports:
+      - `(A) foo (B) bar`
+      - `A. foo B. bar`
+
+    Returns choices in A/B/C/D order. If the markers are incomplete or out of
+    order, missing slots are skipped rather than guessed.
+    """
+    text = user_text or ""
+    matches = list(_CHOICE_MARKER_RE.finditer(text))
+    if not matches:
+        return []
+
+    parsed: dict[str, str] = {}
+    for idx, match in enumerate(matches):
+        letter = next(group for group in match.groups() if group).upper()
+        start = match.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        value = text[start:end].strip()
+        value = re.sub(r"\s+", " ", value).strip()
+        if value:
+            parsed.setdefault(letter, value)
+
+    return [parsed[letter] for letter in "ABCD" if letter in parsed]
 
 
 def normalize_answer(
@@ -106,6 +134,17 @@ def normalize_answer(
     m = _STRICT_LETTER_RE.match(raw)
     if m:
         return m.group(1).upper(), "clean_letter"
+
+    # Some bbox-injected LGT traces contain malformed nested answer tags, e.g.
+    # `<answer> ... </think> <answer> D.</answer>`. The outer regex captures a
+    # large body, but the final nested marker still explicitly gives a letter.
+    nested = list(_NESTED_ANSWER_RE.finditer(raw))
+    if nested:
+        tail = nested[-1].group(1).strip()
+        tail = _TAG_RE.sub(" ", tail).strip()
+        m = _STRICT_LETTER_RE.match(tail)
+        if m:
+            return m.group(1).upper(), "nested_answer_letter"
 
     # Step 2: map text answer to a choice.
     choices = choices or []
@@ -264,12 +303,38 @@ def rewrite_dataset(in_path: Path, out_path: Path, dropped_path: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def _run_self_test() -> int:
+    choice_cases = [
+        (
+            "<image>Question? Select from the following choices. "
+            "(A) Plastic (B) Rubber (C) Metal (D) Wood",
+            ["Plastic", "Rubber", "Metal", "Wood"],
+        ),
+        (
+            "<image>Question? Select from the following choices. "
+            "A. Upright B. Flat C. Tilted D. Hanging",
+            ["Upright", "Flat", "Tilted", "Hanging"],
+        ),
+        (
+            "<image>Question? Select from the following choices.\n"
+            "A. Facing straight ahead\nB. Facing right\nC. Facing backward\nD. Facing left",
+            ["Facing straight ahead", "Facing right", "Facing backward", "Facing left"],
+        ),
+    ]
+    choice_fails = 0
+    for user_text, expected in choice_cases:
+        got = extract_choices_from_user(user_text)
+        if got != expected:
+            choice_fails += 1
+            print(f"FAIL: choices from {user_text!r}")
+            print(f"   expected {expected!r}, got {got!r}")
+
     cases = [
         # (content, choices, gold_md, expected_letter, expected_reason)
         ("<answer>A</answer>", None, None, "A", "clean_letter"),
         ("<answer> (B) </answer>", None, None, "B", "clean_letter"),
         ("<answer> c. </answer>", None, None, "C", "clean_letter"),
         ("<answer> A. </answer>", ["x", "y"], None, "A", "clean_letter"),
+        ("<answer>reasoning </think> <answer> D.</answer>", ["w", "x", "y", "z"], None, "D", "nested_answer_letter"),
         ("<answer>Rubber</answer>", ["Wood", "Rubber", "Metal"], None, "B", "text_mapped_exact"),
         ("<answer> rubber </answer>", ["Wood", "Rubber", "Metal"], None, "B", "text_mapped_exact"),
         ("<answer>the rubber</answer>", ["Wood", "Rubber", "Metal"], None, "B", "text_mapped_exact"),
@@ -286,6 +351,15 @@ def _run_self_test() -> int:
         ("<answer>some unknown text</answer>", ["a", "b"], "C", "C", "gold_metadata"),
         # First-char fallback would have produced "F" — verify we do NOT do that.
         ("<answer>Flat</answer>", ["round", "circular"], None, None, "text_answer_unmatched"),
+        # LGT text-answer cases with A. style choices.
+        ("<answer>Flat</answer>", ["Upright", "Flat", "Tilted", "Hanging"], None, "B", "text_mapped_exact"),
+        (
+            "<answer>Facing straight ahead</answer>",
+            ["Facing straight ahead", "Facing right", "Facing backward", "Facing left"],
+            None,
+            "A",
+            "text_mapped_exact",
+        ),
     ]
     fails = 0
     for content, choices, gold, exp_letter, exp_reason in cases:
@@ -294,10 +368,12 @@ def _run_self_test() -> int:
             fails += 1
             print(f"FAIL: content={content!r} choices={choices} gold={gold}")
             print(f"   expected ({exp_letter!r}, {exp_reason!r}), got ({letter!r}, {reason!r})")
-    if fails:
-        print(f"[normalize_answer_tags] self-test: {fails}/{len(cases)} FAILED", file=sys.stderr)
+    total_fails = fails + choice_fails
+    total_cases = len(cases) + len(choice_cases)
+    if total_fails:
+        print(f"[normalize_answer_tags] self-test: {total_fails}/{total_cases} FAILED", file=sys.stderr)
         return 1
-    print(f"[normalize_answer_tags] self-test PASSED ({len(cases)} cases)")
+    print(f"[normalize_answer_tags] self-test PASSED ({total_cases} cases)")
     return 0
 
 
